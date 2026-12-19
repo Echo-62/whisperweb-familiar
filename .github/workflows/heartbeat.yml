@@ -1,0 +1,34 @@
+name: Advance cloud terrarium
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-heartbeat
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Advance the cloud motes
+        run: node scripts/tick-world.mjs
+      - name: Save the shared snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/world.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git commit -m "Advance cloud terrarium"
+          git push
+
