@@ -45,6 +45,7 @@
     display:inline-block;
     transition:background 0.25s, box-shadow 0.25s;
   }
+  .cloud-pulse{position:fixed;z-index:10;left:10px;top:39px;padding:4px 8px;border:1px solid rgba(140,227,189,.18);border-radius:999px;background:rgba(1,8,14,.62);backdrop-filter:blur(6px);font:9px/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.04em;color:rgba(177,217,198,.78);pointer-events:none;max-width:calc(100vw - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .lms-dot.online{
     background:#48e6be;
     box-shadow:0 0 8px #48e6be;
@@ -119,6 +120,8 @@
   </div>
 </div>
 
+<div class="cloud-pulse" id="cloudPulse" role="status" aria-live="polite">Cloud pulse · connecting</div>
+
 <div class="vibe-echo" id="vibeEcho"></div>
 
 <div class="ui controls" id="controlsBar">
@@ -143,6 +146,33 @@
   }
   const shard = FeyMemory.shard;
   const mood = FeyMemory.mood;
+  const cloudPulseEl = document.getElementById("cloudPulse");
+  const cloudStateUrl = "https://raw.githubusercontent.com/Echo-62/whisperweb-familiar/main/state/world.json";
+  async function readCloudPulse(){
+    try {
+      const response = await fetch(cloudStateUrl + "?t=" + Date.now(), {cache:"no-store"});
+      if(!response.ok) throw new Error("cloud state unavailable");
+      const world = await response.json();
+      if(world.schemaVersion !== 1 || !world.mood || typeof world.tick !== "number") throw new Error("cloud state is invalid");
+      ["curiosity","fear","mischief","calm"].forEach((key)=>{
+        const value = world.mood[key];
+        if(typeof value === "number" && Number.isFinite(value)) mood[key] = Math.max(0,Math.min(1,value));
+      });
+      if(world.motes && Array.isArray(world.motes) && world.motes.length) {
+        const phase = world.phase || "wandering";
+        cloudPulseEl.textContent = `Cloud pulse · ${phase} · tick ${world.tick}`;
+        cloudPulseEl.title = `${world.motes.length} cloud motes · last update ${world.updatedAt || "unknown"}`;
+      } else {
+        cloudPulseEl.textContent = `Cloud pulse · waking · tick ${world.tick}`;
+      }
+      cloudPulseEl.style.borderColor = "rgba(140,227,189,.38)";
+    } catch (error) {
+      cloudPulseEl.textContent = "Cloud pulse · offline; local swarm continues";
+      cloudPulseEl.style.borderColor = "rgba(243,212,141,.24)";
+    }
+  }
+  readCloudPulse();
+  setInterval(readCloudPulse, 300000);
 
   /* ---------------- Canvas ---------------- */
   const canvas = document.getElementById("canvas");
