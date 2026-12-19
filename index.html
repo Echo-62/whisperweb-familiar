@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#01020a" />
+<meta name="description" content="A small, listening Fey swarm that remembers between visits." />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<title>Whisperweb Familiar — V10: Soliton Remembering Swarm</title>
+<style>
+  :root{color-scheme:dark;}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+  html,body{
+    height:100%;overflow:hidden;background:#01020a;
+    font-family:system-ui,-apple-system,ui-rounded,sans-serif;
+    touch-action:none;user-select:none;
+  }
+  #canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block;}
+
+  .ui{position:fixed;z-index:10;}
+  .topbar{
+    top:8px;left:8px;right:8px;
+    display:flex;justify-content:space-between;align-items:center;
+    pointer-events:none;gap:8px;
+  }
+  .brand, .pill {
+    font-size:12px;opacity:.9;
+    background:rgba(0,0,0,.55);
+    border:1px solid rgba(255,255,255,.10);
+    padding:6px 10px;border-radius:10px;
+    backdrop-filter:blur(6px);
+    display:flex;align-items:center;gap:8px;
+  }
+  .ear-meter{
+    display:inline-flex;align-items:center;gap:3px;height:10px;
+  }
+  .ear-bar{
+    width:3px;height:3px;border-radius:2px;background:rgba(130,235,255,0.35);
+    transition:height 0.06s, background 0.1s;
+  }
+  .lms-dot{
+    width:7px;height:7px;border-radius:50%;
+    background:rgba(255,255,255,0.22);
+    display:inline-block;
+    transition:background 0.25s, box-shadow 0.25s;
+  }
+  .lms-dot.online{
+    background:#48e6be;
+    box-shadow:0 0 8px #48e6be;
+  }
+  .vibe-echo{
+    position:fixed;bottom:52px;left:8px;z-index:10;
+    font-size:12px;color:#b8f2ff;opacity:0;
+    background:rgba(4,12,24,.65);
+    border:1px solid rgba(130,235,255,.18);
+    padding:5px 10px;border-radius:10px;
+    backdrop-filter:blur(6px);
+    pointer-events:none;
+    transition:opacity .35s, transform .35s;
+    transform:translateY(4px);
+    max-width:min(90vw, 480px);
+  }
+  .vibe-echo.show{
+    opacity:.88;
+    transform:translateY(0);
+  }
+  .controls{
+    bottom:8px;left:8px;right:8px;display:flex;gap:6px;pointer-events:auto;align-items:center;
+    flex-wrap:wrap;
+  }
+  button{
+    appearance:none;border:none;outline:none;cursor:pointer;
+    padding:8px 10px;border-radius:10px;font-weight:650;font-size:13px;color:#e8f0ff;
+    background:rgba(8,10,16,.92);border:1px solid rgba(255,255,255,.12);
+    backdrop-filter:blur(6px);box-shadow:0 2px 6px rgba(0,0,0,.45);
+  }
+  button:disabled{opacity:.45;}
+  .primary{background:linear-gradient(180deg,rgba(110,150,255,.35),rgba(70,90,190,.18));}
+  .danger{background:linear-gradient(180deg,rgba(255,120,140,.35),rgba(180,80,90,.18));}
+
+  .whisper-input{
+    appearance:none;outline:none;
+    padding:7px 10px;border-radius:10px;font-size:12px;color:#e8f0ff;
+    background:rgba(8,10,16,.82);border:1px solid rgba(255,255,255,.12);
+    backdrop-filter:blur(6px);width:185px;
+    user-select:text;-webkit-user-select:text;
+  }
+  .whisper-input::placeholder{color:rgba(200,220,255,.4);}
+  .whisper-input:focus{border-color:rgba(110,210,255,.5);}
+
+  .hint{
+    position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+    font-size:14px;opacity:0;transition:opacity .35s;
+    background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.10);
+    padding:9px 12px;border-radius:12px;backdrop-filter:blur(6px);
+    pointer-events:none;text-align:center;
+    max-width:min(92vw, 520px);
+    line-height:1.35;
+    white-space:pre-line;
+  }
+  .hint.show{opacity:.85;}
+</style>
+</head>
+
+<body>
+<canvas id="canvas"></canvas>
+
+<div class="ui topbar">
+  <div class="brand" id="brand">Echo-62 // Remembering Swarm</div>
+  <div class="pill" id="statusPill" style="pointer-events:auto;cursor:pointer;" title="Click to check LM Studio connection (port 1234)">
+    <span class="lms-dot" id="lmsDot"></span>
+    <span id="status">idle</span>
+    <span class="ear-meter" id="earMeter" title="Voice / Whisper / Tonality">
+      <span class="ear-bar" id="barVoice"></span>
+      <span class="ear-bar" id="barWhisper"></span>
+      <span class="ear-bar" id="barEnergy"></span>
+    </span>
+  </div>
+</div>
+
+<div class="vibe-echo" id="vibeEcho"></div>
+
+<div class="ui controls" id="controlsBar">
+  <button id="startBtn" class="primary">Summon</button>
+  <button id="stopBtn" class="danger" disabled>Dismiss</button>
+  <button id="micBtn">Mic: Off</button>
+  <button id="tabBtn" title="Send the familiar climbing into your browser tab icon above the glass">Tab</button>
+  <button id="portalBtn" title="Open an autonomous floating Scout Portal outside Chrome (or release to Windows Desktop Ghost)">Portal</button>
+  <input id="whisperInput" class="whisper-input" type="text" placeholder="Whisper or ask anything..." autocomplete="off" />
+</div>
+
+<div class="hint" id="hint">Swipe fast to strum the air.</div>
+
+<script src="memory.js"></script>
+<script src="voice.js"></script>
+<script src="portal.js"></script>
+<script src="swarm.js"></script>
+<script>
+(() => {
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(() => {}));
+  }
+  const shard = FeyMemory.shard;
+  const mood = FeyMemory.mood;
+
+  /* ---------------- Canvas ---------------- */
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d", { alpha:false });
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let W=0, H=0;
+  function resize(){
+    W = canvas.width  = innerWidth * dpr;
+    H = canvas.height = innerHeight * dpr;
+  }
+  resize(); addEventListener("resize", resize);
+
+  const signals = {
+    mic: FeyVoice.ear,
+    tilt: {x:0, y:0, mag:0},
+    touch: {
+      down:false, x:0, y:0, px:0, py:0,
+      speed:0, holdTime:0,
+      lastInteraction: 0
+    }
+  };
+
+  /* ---------------- Motion / Tilt ---------------- */
+  async function enableMotion(){
+    try{
+      if(typeof DeviceMotionEvent!=="undefined" && typeof DeviceMotionEvent.requestPermission==="function"){
+        const p=await DeviceMotionEvent.requestPermission();
+        if(p!=="granted") return false;
+      }
+      addEventListener("deviceorientation", e=>{
+        const tx=Math.max(-1,Math.min(1,(e.gamma||0)/55));
+        const ty=Math.max(-1,Math.min(1,(e.beta||0)/55));
+        signals.tilt.x = signals.tilt.x*0.82 + tx*0.18;
+        signals.tilt.y = signals.tilt.y*0.82 + ty*0.18;
+      }, {passive:true});
+      return true;
+    }catch(e){ return false; }
+  }
+
+  /* ---------------- Input ---------------- */
+  canvas.addEventListener("pointerdown", e=>{
+    const now = performance.now();
+    signals.touch.down=true;
+    signals.touch.x=signals.touch.px=e.clientX*dpr;
+    signals.touch.y=signals.touch.py=e.clientY*dpr;
+    signals.touch.speed=0;
+    signals.touch.holdTime=0;
+    signals.touch.lastInteraction = now;
+
+    // Check if tapping a knocking edge opens a Portal or calls the creature back from the Tab Bar!
+    if (window.FeyPortal && FeyPortal.handlePointerDown(signals.touch.x, signals.touch.y, W, H, dpr, shard.imprint.favoriteHue)) {
+      signals.touch.down = false;
+      return;
+    }
+
+    // Check if tapping inside an active Gossamer Lasso bursts the ring into sparkles!
+    if (typeof FeySwarm.tryBreakGossamerTrap === "function") {
+      FeySwarm.tryBreakGossamerTrap(signals.touch.x, signals.touch.y, dpr);
+    }
+
+    // Check if tapping on the Den recalls an active Thought Mote!
+    const recalled = FeySwarm.tryRecallThought(signals.touch.x, signals.touch.y, dpr);
+    if (recalled) {
+      const shift = shard.unlocks.nightChoir ? 0.75 : 1.0;
+      const n1 = (recalled.primaryNote || 440) * shift;
+      FeyVoice.glideVoice([n1, n1 * 1.25], 0.24, 0.16, 0.45);
+      showVibeEcho(`💭 [RECALLED THOUGHT] "${recalled.thought}"`, 4200);
+    }
+
+    FeySwarm.addThread(signals.touch.x, signals.touch.y, 0.9, signals.touch.px, signals.touch.py);
+    FeySwarm.emitSoliton(signals.touch.x, signals.touch.y, 0.65, 0.05, 15);
+  });
+
+  addEventListener("pointermove", e=>{
+    if(!signals.touch.down) return;
+    const nx = e.clientX*dpr; const ny = e.clientY*dpr;
+    const dx = nx - signals.touch.px; const dy = ny - signals.touch.py;
+    signals.touch.speed = Math.hypot(dx, dy);
+    const prevX = signals.touch.x; const prevY = signals.touch.y;
+    signals.touch.px = prevX; signals.touch.py = prevY;
+    signals.touch.x = nx; signals.touch.y = ny;
+
+    FeySwarm.addThread(nx, ny, Math.min(1, 0.35 + signals.touch.speed*0.04), prevX, prevY);
+  }, {passive:true});
+
+  addEventListener("pointerup", ()=>{ signals.touch.down=false; });
+  addEventListener("pointercancel", ()=>{ signals.touch.down=false; });
+
+  /* ---------------- UI Wiring ---------------- */
+  const startBtn=document.getElementById("startBtn");
+  const stopBtn=document.getElementById("stopBtn");
+  const micBtn=document.getElementById("micBtn");
+  const tabBtn=document.getElementById("tabBtn");
+  const portalBtn=document.getElementById("portalBtn");
+  const controlsBar=document.getElementById("controlsBar");
+  const statusEl=document.getElementById("status");
+  const statusPill=document.getElementById("statusPill");
+  const lmsDot=document.getElementById("lmsDot");
+  const hintEl=document.getElementById("hint");
+  const brandEl=document.getElementById("brand");
+  const vibeEchoEl=document.getElementById("vibeEcho");
+  const whisperInput=document.getElementById("whisperInput");
+  const barVoice=document.getElementById("barVoice");
+  const barWhisper=document.getElementById("barWhisper");
+  const barEnergy=document.getElementById("barEnergy");
+
+  let hintTimer = null;
+  function showHint(text, ms=3200){
+    hintEl.textContent = text;
+    hintEl.classList.add("show");
+    if(hintTimer) clearTimeout(hintTimer);
+    hintTimer = setTimeout(()=>hintEl.classList.remove("show"), ms);
+  }
+
+  let echoTimer = null;
+  function showVibeEcho(text, ms=3800){
+    vibeEchoEl.textContent = text;
+    vibeEchoEl.classList.add("show");
+    if(echoTimer) clearTimeout(echoTimer);
+    echoTimer = setTimeout(()=>vibeEchoEl.classList.remove("show"), ms);
+  }
+
+  // Bind persistence & secret keyboard unlocks ("plink", Konami) via memory.js
+  FeyMemory.bindPersistenceAndSecrets({
+    onUnlock(key, message) {
+      if (document.activeElement === whisperInput) return;
+      showHint(message);
+      if(key === "echoBloom") {
+        FeySwarm.emitSoliton(FeySwarm.den.x, FeySwarm.den.y, 1.0, 0.04, 45);
+      }
+    }
+  });
+
+  // Connect Spoken / LM Studio Vibe & Autonomous Subconscious Dream Events from voice.js
+  FeyVoice.onVibeEvent((evt) => {
+    if (evt.type === "pondering") {
+      FeySwarm.triggerVibeAction("pondering", W, H, dpr, signals);
+      showVibeEcho(`⏳ [SIMMERING] "${evt.transcript}"...`, 2500);
+      return;
+    }
+
+    if (evt.type === "dream") {
+      FeyMemory.applyDreamMutation(evt);
+      if (evt.form && typeof FeySwarm.setVisualForm === "function") {
+        FeySwarm.setVisualForm(evt.form, evt.formStrength || 0.52, 420);
+      }
+      if (evt.thought) {
+        const shift = shard.unlocks.nightChoir ? 0.75 : 1.0;
+        const notes = Array.isArray(evt.customNotes) && evt.customNotes.length > 0
+          ? evt.customNotes.map(n => n * shift)
+          : [FeyVoice.pentatonic[2] * shift, FeyVoice.pentatonic[4] * shift];
+        FeySwarm.spawnThoughtMotes(evt.thought, evt.hueShift, notes);
+        FeyMemory.rememberThought({
+          thought: evt.thought,
+          tag: evt.desire || "daydream",
+          hueShift: evt.hueShift,
+          primaryNote: notes[0]
+        });
+        FeyVoice.glideVoice(notes, 0.25, 0.11, 0.30);
+        const icon = evt.source === "lmstudio" ? "🌙🧠" : "🌙";
+        showVibeEcho(`${icon} [DAYDREAM · ${(evt.desire || "dream").toUpperCase()}] "${evt.thought}"`, 5200);
+      }
+      return;
+    }
+
+    mood.applyDelta(evt.moodDelta, evt.hueShift);
+
+    if (evt.type === "word") {
+      FeyMemory.rememberWord(evt.word, evt.fullUtterance);
+      if (evt.tag && evt.tag !== "conversing") {
+        FeySwarm.triggerVibeAction(evt.tag, W, H, dpr, signals);
+      }
+      if (evt.form && typeof FeySwarm.setVisualForm === "function") {
+        FeySwarm.setVisualForm(evt.form, evt.formStrength || 0.55, 440);
+      }
+
+      // If a poetic thought or irony echo arrived, embody it physically in 5 Thought Motes for 12s!
+      if (evt.thought) {
+        const primaryNote = (Array.isArray(evt.customNotes) && evt.customNotes.length > 0)
+          ? evt.customNotes[0]
+          : FeyVoice.pentatonic[4];
+        FeySwarm.spawnThoughtMotes(evt.thought, evt.hueShift, evt.customNotes);
+        FeyMemory.rememberThought({
+          thought: evt.thought,
+          tag: evt.tag,
+          hueShift: evt.hueShift,
+          primaryNote: primaryNote
+        });
+      }
+
+      if (Array.isArray(evt.customNotes) && evt.customNotes.length > 0) {
+        FeyVoice.glideVoice(evt.customNotes, 0.22, 0.17, 0.50);
+      } else if (evt.tag === "plink") {
+        FeyMemory.unlockEchoBloom({
+          onUnlock(k, msg) { showHint(msg); }
+        });
+        FeyVoice.playExpressiveBurst("sing", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "tease") {
+        FeyVoice.playExpressiveBurst("tease", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "hesitate") {
+        FeyVoice.playExpressiveBurst("hesitate", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "dance") {
+        FeyVoice.playExpressiveBurst("dance", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "affection" || evt.tag === "beckon") {
+        FeyVoice.playExpressiveBurst("affection", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "calm") {
+        FeyVoice.playExpressiveBurst("soothe", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "sing") {
+        FeyVoice.playExpressiveBurst("sing", mood, shard.unlocks.nightChoir);
+      } else if (evt.tag === "spook") {
+        FeyVoice.playExpressiveBurst("spook", mood, shard.unlocks.nightChoir);
+      }
+
+      const prefix = evt.source === "lmstudio" ? "🧠" : "✦";
+      const formBadge = (evt.form && evt.form !== "none") ? ` · ${evt.form.toUpperCase()}` : "";
+      showVibeEcho(`${prefix} [${(evt.tag || "mind").toUpperCase()}${formBadge}] ${evt.transcript}`, 5000);
+    } else if (evt.transcript) {
+      if (evt.fullUtterance) FeyMemory.rememberWord("", evt.fullUtterance);
+      if (evt.form && evt.form !== "none" && typeof FeySwarm.setVisualForm === "function") {
+        FeySwarm.setVisualForm(evt.form, evt.formStrength || 0.35, 320);
+      }
+      showVibeEcho(`"${evt.transcript}"`);
+    }
+  });
+
+  // Whisper text input (press Enter to send directly to Contextual Mind / LM Studio)
+  whisperInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && whisperInput.value.trim()) {
+      const txt = whisperInput.value.trim();
+      whisperInput.value = "";
+      FeyVoice.initAudio();
+      FeyVoice.sendTextVibe(txt);
+    }
+  });
+
+  // Click top-right status pill to force-check/reconnect LM Studio
+  statusPill.addEventListener("click", async () => {
+    const ok = await FeyVoice.checkLMStudio(true);
+    lmsDot.classList.toggle("online", ok);
+    if (ok) {
+      showHint(`LM Studio Connected!\nModel: ${FeyVoice.lmStudio.modelId || "active"} (localhost:1234)`);
+    } else {
+      showHint("LM Studio not detected on localhost:1234.\nStart Local Server in LM Studio (with CORS enabled) to connect!");
+    }
+  });
+
+  function updateEarMeter(ear){
+    const vH = Math.round(3 + Math.min(1, ear.voiceBand) * 11);
+    const wH = Math.round(3 + Math.min(1, ear.whisperBand) * 11);
+    const eH = Math.round(3 + Math.min(1, Math.max(ear.tonality, ear.energy, ear.selfResonance)) * 11);
+    barVoice.style.height = vH + "px";
+    barWhisper.style.height = wH + "px";
+    barEnergy.style.height = eH + "px";
+    barVoice.style.background = ear.voiceBand > 0.14 ? "#5ef2d6" : "rgba(130,235,255,0.35)";
+    barWhisper.style.background = ear.whisperBand > 0.12 ? "#c29dff" : "rgba(130,235,255,0.35)";
+    barEnergy.style.background = ear.tonality > 0.5 ? "#ff9f1c" : (ear.energy > 0.08 ? "#ffd166" : "rgba(130,235,255,0.35)");
+    lmsDot.classList.toggle("online", !!ear.lmStudioOnline);
+  }
+
+  // Hold Summon to unlock Night Choir
+  let summonHoldTimer = null;
+  startBtn.addEventListener("pointerdown", ()=>{
+    summonHoldTimer = setTimeout(()=>{
+      FeyMemory.unlockNightChoir({
+        onUnlock(key, message) { showHint(message); }
+      });
+    }, 1200);
+  });
+  startBtn.addEventListener("pointerup", ()=>{ if(summonHoldTimer) clearTimeout(summonHoldTimer); summonHoldTimer=null; });
+  startBtn.addEventListener("pointercancel", ()=>{ if(summonHoldTimer) clearTimeout(summonHoldTimer); summonHoldTimer=null; });
+
+  /* ---------------- Main Loop ---------------- */
+  let running=false;
+  function loop(){
+    const now=performance.now();
+    if(running){
+      shard.bond++;
+
+      const ear = FeyVoice.updateMic();
+      updateEarMeter(ear);
+      mood.update(16, now, signals, dpr);
+
+      FeySwarm.step(ctx, 16, now, W, H, dpr, shard, mood, signals);
+      statusEl.textContent = FeySwarm.den.stateLabel;
+    }
+    requestAnimationFrame(loop);
+  }
+  loop();
+
+  startBtn.addEventListener("click", async ()=>{
+    FeyVoice.initAudio();
+    FeyVoice.checkLMStudio();
+    await enableMotion();
+
+    FeySwarm.spawnMotes(W, H, FeySwarm.MAX_MOTES);
+    running=true;
+    startBtn.disabled=true; stopBtn.disabled=false;
+    statusEl.textContent="Listening";
+
+    FeyVoice.playExpressiveBurst("touch-still", mood, shard.unlocks.nightChoir);
+    FeySwarm.emitSoliton(W/2, H/2, 0.85, 0.045, 20);
+
+    const activeUnlocks = FeyMemory.getActiveUnlocksList();
+    showHint(`Memory Loaded. Bond: ${shard.bond}\nUncloaks: ${activeUnlocks.join(", ") || "none"}`);
+
+    signals.touch.lastInteraction = performance.now();
+  });
+
+  stopBtn.addEventListener("click", ()=>{
+    running=false;
+    FeyVoice.stopMic();
+    FeyVoice.suspendAudio();
+    micBtn.textContent="Mic: Off";
+    FeyMemory.saveShard();
+    startBtn.disabled=false; stopBtn.disabled=true;
+    statusEl.textContent="Dismissed";
+    ctx.clearRect(0,0,W,H);
+  });
+
+  micBtn.addEventListener("click", async ()=>{
+    if(!FeyVoice.isMicActive()){
+      const ok = await FeyVoice.startMic();
+      micBtn.textContent = ok ? "Mic: Live" : "Mic: Denied";
+      if(ok) {
+        if (location.protocol === "file:") {
+          showHint("Mic Live! Tip: Open http://localhost:8080 so Chrome remembers mic permissions permanently.", 4600);
+        } else {
+          showHint("Try humming a steady note, asking a question, or chatting naturally with it!", 4800);
+        }
+      }
+    } else {
+      FeyVoice.stopMic();
+      micBtn.textContent="Mic: Off";
+    }
+  });
+
+  if (window.FeyPortal) {
+    FeyPortal.onStatusHint((msg) => showHint(msg, 4600));
+
+    tabBtn.addEventListener("click", () => {
+      if (!running) return;
+      FeyVoice.initAudio();
+      if (FeyPortal.state.mode === "tab-escape") {
+        FeyPortal.returnFromTabEscape(W, dpr, shard.unlocks.nightChoir);
+      } else {
+        FeyPortal.enterTabEscape(shard.unlocks.nightChoir);
+      }
+    });
+
+    portalBtn.addEventListener("click", async () => {
+      if (!running) return;
+      FeyVoice.initAudio();
+      if (FeyPortal.state.desktopOnline) {
+        await FeyPortal.releaseToDesktopGhost(shard.imprint.favoriteHue, "drifting across your Windows desktop");
+      } else {
+        FeyPortal.openScoutPortal();
+      }
+    });
+
+    // If this window IS a floating Scout Portal (?portal=scout), hide chrome & auto-summon immediately!
+    if (FeyPortal.isScout) {
+      controlsBar.style.display = "none";
+      brandEl.textContent = "Scout Portal 🌀";
+      document.title = "✦ Scout Portal";
+      FeySwarm.spawnMotes(W, H, 85);
+      running = true;
+      statusEl.textContent = "Exploring Outside";
+    }
+  }
+
+  /* ---------------- SECRET RESET (brand triple tap) ---------------- */
+  brandEl.style.pointerEvents = "auto";
+  brandEl.style.cursor = "pointer";
+  let resetClicks = 0;
+
+  brandEl.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    resetClicks++;
+
+    if(resetClicks >= 3) {
+      FeyMemory.wipeShard();
+
+      brandEl.textContent = "♻️ WIPED ♻️";
+      brandEl.style.background = "#900";
+      brandEl.style.borderColor = "#f00";
+
+      setTimeout(() => location.reload(), 520);
+    }
+    setTimeout(() => resetClicks = 0, 520);
+  });
+
+})();
+</script>
+</body>
+</html>
+
