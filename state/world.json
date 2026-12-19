@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "tick": 0,
+  "updatedAt": null,
+  "seed": 49734321,
+  "phase": "waking",
+  "mood": {
+    "curiosity": 0.56,
+    "fear": 0.12,
+    "mischief": 0.38,
+    "calm": 0.72
+  },
+  "cohesion": 0.5,
+  "motes": [],
+  "observations": []
+}
+
