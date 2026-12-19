@@ -10,6 +10,7 @@
 
   var shard = {
     bond: 0,
+    moteRelations: { version: 1, pairs: {} },
     imprint: {
       curiosityRadius: 0.65,
       favoriteHue: 200,
@@ -43,6 +44,10 @@
         if (!Array.isArray(shard.imprint.recentThoughts)) shard.imprint.recentThoughts = [];
         if (parsed.unlocks) Object.assign(shard.unlocks, parsed.unlocks);
         if (parsed.mood) Object.assign(shard.mood, parsed.mood);
+        if (parsed.moteRelations && parsed.moteRelations.pairs && typeof parsed.moteRelations.pairs === 'object') {
+          shard.moteRelations = parsed.moteRelations;
+          shard.moteRelations.version = 1;
+        }
       }
     } catch (e) {}
   }
@@ -51,6 +56,43 @@
 
   function clamp01(v) {
     return Math.max(0, Math.min(1, v));
+  }
+
+  function getMoteRelation(fromIndex, toIndex) {
+    var low = Math.min(fromIndex, toIndex);
+    var high = Math.max(fromIndex, toIndex);
+    var key = low + ':' + high;
+    var pairs = shard.moteRelations.pairs;
+    var pair = pairs[key];
+    if (!pair) {
+      pair = pairs[key] = {
+        lowToHigh: { familiarity: 0, affinity: 0 },
+        highToLow: { familiarity: 0, affinity: 0 },
+        lastSeen: Date.now()
+      };
+    }
+    var relation = fromIndex === low ? pair.lowToHigh : pair.highToLow;
+    if (!relation || typeof relation !== 'object') {
+      relation = fromIndex === low
+        ? (pair.lowToHigh = { familiarity: 0, affinity: 0 })
+        : (pair.highToLow = { familiarity: 0, affinity: 0 });
+    }
+    if (typeof relation.familiarity !== 'number') relation.familiarity = 0;
+    if (typeof relation.affinity !== 'number') relation.affinity = 0;
+    return relation;
+  }
+
+  function recordMoteEncounter(fromIndex, toIndex, exposure, quality) {
+    if (fromIndex === toIndex) return;
+    var relation = getMoteRelation(fromIndex, toIndex);
+    var amount = Math.max(0, Math.min(1, exposure || 0));
+    var encounterQuality = Math.max(0, Math.min(1, quality || 0));
+    relation.familiarity = clamp01(relation.familiarity + (1 - relation.familiarity) * amount * 0.008);
+    relation.affinity = Math.max(-1, Math.min(1, relation.affinity + (encounterQuality - 0.5) * amount * 0.012));
+
+    var low = Math.min(fromIndex, toIndex);
+    var high = Math.max(fromIndex, toIndex);
+    shard.moteRelations.pairs[low + ':' + high].lastSeen = Date.now();
   }
 
   // The Creature's Internal Self-Model & Proprioceptive Active Inference Engine
@@ -461,6 +503,8 @@
     rememberThought: rememberThought,
     recordHearthNest: recordHearthNest,
     saveShard: saveShard,
+    getMoteRelation: getMoteRelation,
+    recordMoteEncounter: recordMoteEncounter,
     wipeShard: wipeShard,
     bindPersistenceAndSecrets: bindPersistenceAndSecrets,
     unlockNightChoir: unlockNightChoir,

@@ -34,6 +34,11 @@
   var lastTouchSpeed = 0;
   var lastTouchX = 0;
   var lastTouchY = 0;
+  var relationshipLearnClock = 0;
+  var relationshipCrowding = [];
+  var relationshipForceX = [];
+  var relationshipForceY = [];
+  var relationshipForceWeight = [];
 
   var roles = {
     SENTINEL: 0,
@@ -74,6 +79,7 @@
     formStrength: 0,
     targetFormStrength: 0,
     formTimer: 0,
+    autonomousMotifTimer: 24000,
     activeThought: null, // { thought, hueShift, primaryNote, timer } (lasts 720 frames = 12s)
     solitonPhase: 0,
     solitonAmp: 0,
@@ -82,6 +88,11 @@
 
   function clamp01(x) {
     return Math.max(0, Math.min(1, x));
+  }
+
+  function stableTrait(index, salt) {
+    var value = Math.sin((index + 1) * 127.1 + salt * 311.7) * 43758.5453;
+    return value - Math.floor(value);
   }
 
   function torusDelta(a, b, span) {
@@ -642,9 +653,45 @@
 
   /* ---------------- Fluid Contextual Morphogenetic Forms ---------------- */
   var VALID_FORMS = ['eyes', 'heart', 'wings', 'wave', 'crescent', 'cat', 'star', 'question', 'spiral', 'infinity', 'flower'];
+  var VALID_WORDS = ['HI', 'FAE', 'PLINK'];
+  var WORD_GLYPHS = {
+    H: ['101', '101', '111', '101', '101'],
+    I: ['111', '010', '010', '010', '111'],
+    F: ['111', '100', '110', '100', '100'],
+    A: ['010', '101', '111', '101', '101'],
+    E: ['111', '100', '110', '100', '111'],
+    P: ['110', '101', '110', '100', '100'],
+    L: ['100', '100', '100', '100', '111'],
+    N: ['101', '111', '111', '111', '101'],
+    K: ['101', '110', '100', '110', '101']
+  };
+  var wordPointCache = {};
+
+  function getWordPoints(word) {
+    if (wordPointCache[word]) return wordPointCache[word];
+    var points = [];
+    var width = word.length * 4 - 1;
+    for (var c = 0; c < word.length; c++) {
+      var glyph = WORD_GLYPHS[word.charAt(c)];
+      if (!glyph) continue;
+      for (var row = 0; row < glyph.length; row++) {
+        for (var col = 0; col < glyph[row].length; col++) {
+          if (glyph[row].charAt(col) === '1') {
+            points.push({ x: c * 4 + col - width * 0.5, y: row - 2 });
+          }
+        }
+      }
+    }
+    wordPointCache[word] = points;
+    return points;
+  }
 
   function setVisualForm(formName, strength, durationFrames) {
-    if (!formName || formName === 'none' || VALID_FORMS.indexOf(formName) === -1) {
+    var word = (typeof formName === 'string' && formName.indexOf('word:') === 0)
+      ? formName.substring(5).toUpperCase()
+      : '';
+    var validWord = word && VALID_WORDS.indexOf(word) !== -1;
+    if (!formName || formName === 'none' || (VALID_FORMS.indexOf(formName) === -1 && !validWord)) {
       den.targetFormStrength = 0;
       den.formTimer = 0;
       return;
@@ -660,7 +707,17 @@
     var breath = 1.0 + Math.sin(now * 0.003 + idx * 0.08) * 0.04;
     var ox = 0, oy = 0;
 
-    if (formName === 'eyes') {
+    if (formName.indexOf('word:') === 0) {
+      var word = formName.substring(5).toUpperCase();
+      var points = getWordPoints(word);
+      if (points.length) {
+        var glyphPoint = points[idx % points.length];
+        var copy = Math.floor(idx / points.length);
+        var spread = (copy - 1) * 1.35 * scale;
+        ox = glyphPoint.x * 10 * scale + spread;
+        oy = glyphPoint.y * 11 * scale + Math.sin(idx * 2.13) * spread * 0.35;
+      }
+    } else if (formName === 'eyes') {
       // Two glowing eyes that gently blink + a warm smile curve beneath!
       var blinkCycle = (now % 3800);
       var blinkY = (blinkCycle > 3580 && blinkCycle < 3720) ? 0.16 : 1.0;
@@ -781,6 +838,29 @@
       x: den.x + ox * breath,
       y: den.y + oy * breath
     };
+  }
+
+  function updateAutonomousMotif(dt, mood, signals, dpr) {
+    if (den.formTimer > 0 || den.formStrength > 0.08 || den.vibeTimer > 0 || signals.touch.down) {
+      den.autonomousMotifTimer = Math.max(den.autonomousMotifTimer, 8000);
+      return;
+    }
+    den.autonomousMotifTimer -= dt || 16;
+    if (den.autonomousMotifTimer > 0) return;
+
+    var forms = ['spiral', 'infinity', 'flower', 'crescent', 'star', 'wave', 'wings'];
+    var chosen;
+    // Most visits are geometries; a word is a rare little surprise, not a command.
+    if (Math.random() < 0.07) {
+      var words = ['HI', 'FAE', 'PLINK'];
+      chosen = 'word:' + words[Math.floor(Math.random() * words.length)];
+    } else {
+      chosen = forms[Math.floor(Math.random() * forms.length)];
+    }
+
+    setVisualForm(chosen, 0.30 + Math.random() * 0.13, 300 + Math.floor(Math.random() * 180));
+    emitSoliton(den.x, den.y, 0.22 + (mood.curiosity || 0) * 0.12, 0.045, 24);
+    den.autonomousMotifTimer = 42000 + Math.random() * 68000;
   }
 
   /* ---------------- 10-Second Hold Climax: Supernova Bloom & Slow Reunion ---------------- */
@@ -1312,6 +1392,10 @@
     this.roamTimer = 0;
     this.roamHeading = ang;
     this.reunited = true;
+    // These temperaments belong to the mote's stable index, so remembered
+    // relationships still feel like relationships when the swarm returns.
+    this.socialCuriosity = 0.18 + stableTrait(this.index, 1) * 0.78;
+    this.spaceNeed = 0.16 + stableTrait(this.index, 2) * 0.72;
   };
 
   Mote.prototype.assignRole = function (shard) {
@@ -1775,6 +1859,108 @@
     }
   };
 
+  /* ---------------- Mote Relationships & Neighbor Coupling ---------------- */
+  function applyRelationalInfluence(W, H, dpr, dt, mood, shard) {
+    var len = motes.length;
+    var range = 180 * dpr;
+    var learn = false;
+    relationshipLearnClock += dt || 16;
+    if (relationshipLearnClock >= 450) {
+      relationshipLearnClock %= 450;
+      learn = true;
+    }
+
+    relationshipCrowding.length = len;
+    relationshipForceX.length = len;
+    relationshipForceY.length = len;
+    relationshipForceWeight.length = len;
+    for (var i = 0; i < len; i++) {
+      relationshipCrowding[i] = 0;
+      relationshipForceX[i] = 0;
+      relationshipForceY[i] = 0;
+      relationshipForceWeight[i] = 0;
+    }
+
+    // First feel the local density. Each mote's comfortable distance can grow
+    // when the space around it fills, without a crowding threshold or switch.
+    for (var a = 0; a < len; a++) {
+      var m1 = motes[a];
+      for (var b = a + 1; b < len; b++) {
+        var m2 = motes[b];
+        var dx = torusDelta(m2.x, m1.x, W);
+        var dy = torusDelta(m2.y, m1.y, H);
+        var dist = Math.hypot(dx, dy);
+        if (dist <= 0.001 || dist >= range) continue;
+        var salience = 1 / (1 + Math.pow(dist / (82 * dpr), 2));
+        relationshipCrowding[a] += salience;
+        relationshipCrowding[b] += salience;
+      }
+    }
+
+    for (var p = 0; p < len; p++) {
+      var mote = motes[p];
+      var crowdPressure = clamp01((relationshipCrowding[p] - 1.1) / 4.5);
+      mote.socialCrowding = crowdPressure;
+    }
+
+    // Each direction of a relationship is stored separately: one mote may
+    // welcome closeness while the other still wants a little room.
+    for (var i2 = 0; i2 < len; i2++) {
+      var left = motes[i2];
+      for (var j = i2 + 1; j < len; j++) {
+        var right = motes[j];
+        var dx2 = torusDelta(right.x, left.x, W);
+        var dy2 = torusDelta(right.y, left.y, H);
+        var dist2 = Math.hypot(dx2, dy2);
+        if (dist2 <= 0.001 || dist2 >= range) continue;
+
+        var nx = dx2 / dist2;
+        var ny = dy2 / dist2;
+        var notice = 1 / (1 + Math.pow(dist2 / (82 * dpr), 2));
+        var relationLR = global.FeyMemory && global.FeyMemory.getMoteRelation
+          ? global.FeyMemory.getMoteRelation(left.index, right.index)
+          : { familiarity: 0, affinity: 0 };
+        var relationRL = global.FeyMemory && global.FeyMemory.getMoteRelation
+          ? global.FeyMemory.getMoteRelation(right.index, left.index)
+          : { familiarity: 0, affinity: 0 };
+
+        var comfortL = (58 + left.spaceNeed * 38 - left.socialCuriosity * 14 - relationLR.familiarity * 18 - relationLR.affinity * 14 + mood.fear * 18 - mood.calm * 11 + left.socialCrowding * 22) * dpr;
+        var comfortR = (58 + right.spaceNeed * 38 - right.socialCuriosity * 14 - relationRL.familiarity * 18 - relationRL.affinity * 14 + mood.fear * 18 - mood.calm * 11 + right.socialCrowding * 22) * dpr;
+        comfortL = Math.max(28 * dpr, Math.min(150 * dpr, comfortL));
+        comfortR = Math.max(28 * dpr, Math.min(150 * dpr, comfortR));
+
+        var errorL = Math.max(-1, Math.min(1, (dist2 - comfortL) / (58 * dpr)));
+        var errorR = Math.max(-1, Math.min(1, (dist2 - comfortR) / (58 * dpr)));
+        var crowdDampenL = 1 / (1 + relationshipCrowding[i2] * 0.11);
+        var crowdDampenR = 1 / (1 + relationshipCrowding[j] * 0.11);
+        var forceL = errorL * notice * (0.018 + left.socialCuriosity * 0.018 + relationLR.familiarity * 0.012) * crowdDampenL;
+        var forceR = errorR * notice * (0.018 + right.socialCuriosity * 0.018 + relationRL.familiarity * 0.012) * crowdDampenR;
+
+        relationshipForceX[i2] += nx * forceL;
+        relationshipForceY[i2] += ny * forceL;
+        relationshipForceX[j] -= nx * forceR;
+        relationshipForceY[j] -= ny * forceR;
+        relationshipForceWeight[i2] += notice;
+        relationshipForceWeight[j] += notice;
+
+        if (learn && global.FeyMemory && global.FeyMemory.recordMoteEncounter) {
+          var paceDifference = Math.hypot(left.vx - right.vx, left.vy - right.vy);
+          var paceFit = Math.exp(-paceDifference / (2.2 * dpr));
+          var fitL = clamp01(1 - Math.abs(dist2 - comfortL) / (92 * dpr));
+          var fitR = clamp01(1 - Math.abs(dist2 - comfortR) / (92 * dpr));
+          global.FeyMemory.recordMoteEncounter(left.index, right.index, notice, fitL * 0.65 + paceFit * 0.35);
+          global.FeyMemory.recordMoteEncounter(right.index, left.index, notice, fitR * 0.65 + paceFit * 0.35);
+        }
+      }
+    }
+
+    for (var k = 0; k < len; k++) {
+      var weight = Math.max(1, relationshipForceWeight[k]);
+      motes[k].vx += relationshipForceX[k] / weight;
+      motes[k].vy += relationshipForceY[k] / weight;
+    }
+  }
+
   /* ---------------- Viscous Coherence & Neighbor Coupling ---------------- */
   function applySolitonCoherence(W, H, dpr) {
     var len = motes.length;
@@ -1912,6 +2098,7 @@
     den.waypointX = startX;
     den.waypointY = startY;
     den.pauseTimer = 100;
+    den.autonomousMotifTimer = 18000 + Math.random() * 24000;
     for (var i = 0; i < count; i++) {
       var m = new Mote(i, W, H);
       var ang = Math.random() * Math.PI * 2;
@@ -1927,6 +2114,8 @@
     updateSolitons();
     updateSeaSnow(W, H, dpr);
     updateDen(now, W, H, dpr, shard, mood, signals);
+    updateAutonomousMotif(dt, mood, signals, dpr);
+    applyRelationalInfluence(W, H, dpr, dt, mood, shard);
     applySolitonCoherence(W, H, dpr);
 
     var ear = signals.mic;
@@ -1997,3 +2186,4 @@
     step: step
   };
 })(window);
+

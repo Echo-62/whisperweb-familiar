@@ -5,17 +5,20 @@ This is a mobile-friendly web package of the existing Whisperweb V10 files. The 
 ## Memory and what persists
 
 - The current V10 memory shard is saved in the browser's `localStorage` under `Feyling_Shard_v2` and autosaves every five seconds.
+- Motes now keep individual, directional familiarity and affinity with nearby motes. Encounters gently shape each mote's preferred distance; curiosity, personal space, mood, and local crowding blend into the existing motion. This small relationship memory is saved in that same browser shard.
+- When left undisturbed, the Fey occasionally explores one of its existing geometries. A short word shape (`HI`, `FAE`, or `PLINK`) is a much rarer autonomous motif. Touch and voice can still shape it, but are not the only source of forms.
 - The service worker caches the app shell after the first online visit, so it can reopen offline. The browser can be used to install it to an Android home screen.
-- Each browser keeps its own detailed touch and voice shard. A small, separate cloud terrarium state advances on GitHub's hosted runner every five minutes, so the cloud pulse continues when your PC and phone are off. The app reads that shared public pulse when it opens and lets it influence the local swarm mood.
+- Each browser keeps its own detailed touch, voice, and mote-relationship shard. Relationship memory resumes on that browser, but the swarm does not simulate while its tab is closed.
+- A small, separate cloud terrarium state is stored in the public repo and the app reads it when it opens. A GitHub Actions workflow is configured for five-minute ticks, but only a manual tick has been confirmed so far; continuous automatic updates are not verified.
 - The cloud snapshot is public and contains only generated swarm state, no conversation text or microphone data. Detailed local memory is still per browser/device; clearing site data removes it.
-- GitHub says scheduled Actions can be delayed or dropped under load, and disables scheduled workflows in public repositories after 60 days without repository activity. So this is an autonomous, best-effort heartbeat rather than a guaranteed real-time server.
+- Even when enabled, GitHub says scheduled Actions can be delayed or dropped under load, and disables scheduled workflows in public repositories after 60 days without repository activity. Since automatic runs have not been confirmed, treat the cloud snapshot as a saved shared seed for now, not an always-running creature.
 - Microphone and browser speech recognition depend on browser support and permission. The LM Studio connection (`localhost:1234`) and Windows Desktop Ghost bridge are optional local-only features and will not be available on a static host.
 
 ## Free web hosting
 
 Upload the contents of this folder (not its parent) as a static site to a free HTTPS host such as Cloudflare Pages. No build command or dependencies are needed. HTTPS is required for service workers and microphone access. A public site means anyone with its URL can view the app; each visitor's memory stays in their own browser.
 
-This repository includes a GitHub Pages workflow and a separate scheduled heartbeat workflow. GitHub Pages serves the app; GitHub Actions advances `state/world.json` in the cloud. Both use GitHub's free offering for this public repository. The state file is served from GitHub's raw file host, while the page itself is published through Pages.
+This repository includes a GitHub Pages workflow and a separate scheduled heartbeat workflow. GitHub Pages serves the app; GitHub Actions is configured to advance `state/world.json`. The state file is served from GitHub's raw file host, while the page itself is published through Pages.
 
 GitHub Pages is another free static option when the source repository is public. Do not include the desktop ghost scripts, installers, or `.crdownload` files in the hosted site; they are not required by the web app.
 
