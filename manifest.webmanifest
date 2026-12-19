@@ -1,0 +1,15 @@
+{
+  "name": "Whisperweb Familiar",
+  "short_name": "Whisperweb",
+  "description": "A small, listening Fey swarm that remembers between visits.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#01020a",
+  "theme_color": "#01020a",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
+
