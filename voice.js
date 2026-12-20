@@ -1203,6 +1203,7 @@
 
   function stopHostedRecognition() {
     cloudCaptureActive = false;
+    cloudPendingBlob = null;
     if (cloudCaptureTimer) clearTimeout(cloudCaptureTimer);
     cloudCaptureTimer = null;
     if (cloudRecorder && cloudRecorder.state !== 'inactive') {
@@ -1213,7 +1214,7 @@
 
   async function transcribeHostedChunk(blob) {
     if (!blob || blob.size < 1200 || !hostedAsrEndpoint) return;
-    if (blob.size > 3 * 1024 * 1024) return;
+    if (blob.size > 2 * 1024 * 1024) return;
     if (cloudRequestBusy) {
       cloudPendingBlob = blob;
       return;
@@ -1238,7 +1239,7 @@
       }
     } finally {
       cloudRequestBusy = false;
-      if (cloudPendingBlob) {
+      if (cloudCaptureActive && cloudPendingBlob) {
         var nextBlob = cloudPendingBlob;
         cloudPendingBlob = null;
         transcribeHostedChunk(nextBlob);
