@@ -26,6 +26,8 @@ GitHub Pages is another free static option when the source repository is public.
 
 The **Words: Browser** option uses the speech recognition built into a visitor's browser. It needs no model download, though support and whether audio is processed on-device or by the browser vendor depend on that browser.
 
+The play controls are gathered behind the bottom-left **Play controls** button to leave more canvas visible. The top-right fullscreen button uses the browser Fullscreen API where supported; mobile browsers that do not support page fullscreen can hide more browser chrome by installing the page to the home screen.
+
 The optional **Words: Cloud** path sends independent 4.5-second microphone clips to a Cloudflare Worker running Cloudflare-hosted Whisper. Visitors do not install or download a speech model. Audio is sent to Cloudflare while the mic is live; Cloudflare currently marks its Whisper model as zero data retention. The Worker has a 2 MiB clip limit and browser CORS restricted to the GitHub Pages origin. Cloudflare Workers AI's free allowance is shared with other models and requests stop when the free daily allowance is exhausted on the free plan. If the Cloudflare account is later moved to paid usage, requests above that allowance are billable.
 
 To activate hosted recognition, deploy the worker in `cloudflare-worker/` with a Cloudflare account (`npx wrangler login`, then `npx wrangler deploy --config cloudflare-worker/wrangler.toml`). Set `window.FEY_ASR_ENDPOINT` in `asr-config.js` to the resulting `https://<worker>.<account>.workers.dev` URL and publish that change to GitHub Pages. Until then the browser mode remains available and Cloud mode stays disabled. Do not put an API token in the app: the worker uses its Cloudflare AI binding.

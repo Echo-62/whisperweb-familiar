@@ -24,6 +24,8 @@
     display:flex;justify-content:space-between;align-items:center;
     pointer-events:none;gap:8px;
   }
+  .top-actions{display:flex;align-items:center;gap:6px;pointer-events:auto;}
+  .fullscreen-btn{min-width:38px;padding:7px 9px;font-size:17px;line-height:1;}
   .brand, .pill {
     font-size:12px;opacity:.9;
     background:rgba(0,0,0,.55);
@@ -66,10 +68,10 @@
     opacity:.88;
     transform:translateY(0);
   }
-  .controls{
-    bottom:8px;left:8px;right:8px;display:flex;gap:6px;pointer-events:auto;align-items:center;
-    flex-wrap:wrap;
-  }
+  .controls{bottom:calc(10px + env(safe-area-inset-bottom));left:calc(10px + env(safe-area-inset-left));display:flex;flex-direction:column;align-items:flex-start;gap:7px;pointer-events:auto;}
+  .control-panel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:min(94vw,470px);max-height:min(54vh,430px);overflow:auto;padding:9px;border:1px solid rgba(255,255,255,.13);border-radius:14px;background:rgba(3,7,16,.88);backdrop-filter:blur(12px);box-shadow:0 8px 28px rgba(0,0,0,.5);}
+  .control-panel[hidden]{display:none;}
+  .menu-btn{background:rgba(12,19,34,.94);border-color:rgba(130,210,255,.28);}
   button{
     appearance:none;border:none;outline:none;cursor:pointer;
     padding:8px 10px;border-radius:10px;font-weight:650;font-size:13px;color:#e8f0ff;
@@ -109,14 +111,17 @@
 
 <div class="ui topbar">
   <div class="brand" id="brand">Echo-62 // Remembering Swarm</div>
-  <div class="pill" id="statusPill" style="pointer-events:auto;cursor:pointer;" title="Click to check LM Studio connection (port 1234)">
-    <span class="lms-dot" id="lmsDot"></span>
-    <span id="status">idle</span>
-    <span class="ear-meter" id="earMeter" title="Voice / Whisper / Tonality">
-      <span class="ear-bar" id="barVoice"></span>
-      <span class="ear-bar" id="barWhisper"></span>
-      <span class="ear-bar" id="barEnergy"></span>
-    </span>
+  <div class="top-actions">
+    <button class="fullscreen-btn" id="fullscreenBtn" aria-label="Enter fullscreen" title="Enter fullscreen">⛶</button>
+    <div class="pill" id="statusPill" style="pointer-events:auto;cursor:pointer;" title="Click to check LM Studio connection (port 1234)">
+      <span class="lms-dot" id="lmsDot"></span>
+      <span id="status">idle</span>
+      <span class="ear-meter" id="earMeter" title="Voice / Whisper / Tonality">
+        <span class="ear-bar" id="barVoice"></span>
+        <span class="ear-bar" id="barWhisper"></span>
+        <span class="ear-bar" id="barEnergy"></span>
+      </span>
+    </div>
   </div>
 </div>
 
@@ -125,13 +130,16 @@
 <div class="vibe-echo" id="vibeEcho"></div>
 
 <div class="ui controls" id="controlsBar">
-  <button id="startBtn" class="primary">Summon</button>
-  <button id="stopBtn" class="danger" disabled>Dismiss</button>
-  <button id="micBtn">Mic: Off</button>
-  <button id="wordsBtn" title="Choose where spoken words are recognized">Words: Browser</button>
-  <button id="tabBtn" title="Send the familiar climbing into your browser tab icon above the glass">Tab</button>
-  <button id="portalBtn" title="Open an autonomous floating Scout Portal outside Chrome (or release to Windows Desktop Ghost)">Portal</button>
-  <input id="whisperInput" class="whisper-input" type="text" placeholder="Whisper or ask anything..." autocomplete="off" />
+  <div class="control-panel" id="controlPanel" hidden>
+    <button id="startBtn" class="primary">Summon</button>
+    <button id="stopBtn" class="danger" disabled>Dismiss</button>
+    <button id="micBtn">Mic: Off</button>
+    <button id="wordsBtn" title="Choose where spoken words are recognized">Words: Browser</button>
+    <button id="tabBtn" title="Send the familiar climbing into your browser tab icon above the glass">Tab</button>
+    <button id="portalBtn" title="Open an autonomous floating Scout Portal outside Chrome (or release to Windows Desktop Ghost)">Portal</button>
+    <input id="whisperInput" class="whisper-input" type="text" placeholder="Whisper or ask anything..." autocomplete="off" />
+  </div>
+  <button class="menu-btn" id="menuBtn" aria-controls="controlPanel" aria-expanded="false">☰ Play controls</button>
 </div>
 
 <div class="hint" id="hint">Swipe fast to strum the air.</div>
@@ -267,6 +275,9 @@
   const startBtn=document.getElementById("startBtn");
   const stopBtn=document.getElementById("stopBtn");
   const micBtn=document.getElementById("micBtn");
+  const menuBtn=document.getElementById("menuBtn");
+  const controlPanel=document.getElementById("controlPanel");
+  const fullscreenBtn=document.getElementById("fullscreenBtn");
   const wordsBtn=document.getElementById("wordsBtn");
   const tabBtn=document.getElementById("tabBtn");
   const portalBtn=document.getElementById("portalBtn");
@@ -289,6 +300,43 @@
     if(hintTimer) clearTimeout(hintTimer);
     hintTimer = setTimeout(()=>hintEl.classList.remove("show"), ms);
   }
+
+  menuBtn.addEventListener("click", () => {
+    const open = controlPanel.hidden;
+    controlPanel.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+    menuBtn.textContent = open ? "× Close controls" : "☰ Play controls";
+  });
+
+  function fullscreenActive(){
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+  function updateFullscreenButton(){
+    const active = fullscreenActive();
+    fullscreenBtn.textContent = active ? "⤢" : "⛶";
+    fullscreenBtn.title = active ? "Exit fullscreen" : "Enter fullscreen";
+    fullscreenBtn.setAttribute("aria-label", fullscreenBtn.title);
+  }
+  fullscreenBtn.addEventListener("click", () => {
+    const active = fullscreenActive();
+    const action = active
+      ? (document.exitFullscreen || document.webkitExitFullscreen)
+      : (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+    if (!action) {
+      showHint("Fullscreen isn't available in this browser. On mobile, Add to Home Screen can hide more browser chrome.", 5000);
+      return;
+    }
+    try {
+      const result = active ? action.call(document) : action.call(document.documentElement);
+      if (result && typeof result.catch === "function") {
+        result.catch(() => showHint("Fullscreen was blocked by the browser. Try the button again."));
+      }
+    } catch (error) {
+      showHint("Fullscreen was blocked by the browser. Try the button again.");
+    }
+  });
+  document.addEventListener("fullscreenchange", updateFullscreenButton);
+  document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
 
   let echoTimer = null;
   function showVibeEcho(text, ms=3800){
