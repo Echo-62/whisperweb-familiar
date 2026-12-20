@@ -28,6 +28,14 @@
   var lastLlmTranscript = '';
   var wordCooldownTime = 0;
   var onVibeEventCallback = null;
+  var speechMode = 'browser';
+  var cloudRecorder = null;
+  var cloudCaptureTimer = null;
+  var cloudCaptureActive = false;
+  var cloudRequestBusy = false;
+  var cloudPendingBlob = null;
+  var cloudLastTranscript = '';
+  var hostedAsrEndpoint = (global.FEY_ASR_ENDPOINT || '').trim();
 
   // LM Studio Local Server Config (Default port 1234)
   var lmStudioConfig = {
@@ -1124,6 +1132,7 @@
   }
 
   function startSpeechRecognition() {
+    if (speechMode !== 'browser') return;
     var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRec || speechPermissionDenied) {
       earState.speechApiActive = false;
@@ -1192,6 +1201,110 @@
     }
   }
 
+  function stopHostedRecognition() {
+    cloudCaptureActive = false;
+    if (cloudCaptureTimer) clearTimeout(cloudCaptureTimer);
+    cloudCaptureTimer = null;
+    if (cloudRecorder && cloudRecorder.state !== 'inactive') {
+      try { cloudRecorder.stop(); } catch (e) {}
+    }
+    cloudRecorder = null;
+  }
+
+  async function transcribeHostedChunk(blob) {
+    if (!blob || blob.size < 1200 || !hostedAsrEndpoint) return;
+    if (blob.size > 3 * 1024 * 1024) return;
+    if (cloudRequestBusy) {
+      cloudPendingBlob = blob;
+      return;
+    }
+    cloudRequestBusy = true;
+    try {
+      var response = await fetch(hostedAsrEndpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type || 'application/octet-stream' },
+        body: blob
+      });
+      if (!response.ok) throw new Error('Whisper service returned ' + response.status);
+      var result = await response.json();
+      var text = (result && result.text || '').trim();
+      if (text && text !== cloudLastTranscript) {
+        cloudLastTranscript = text;
+        evaluateTranscriptVibe(text, true);
+      }
+    } catch (e) {
+      if (typeof onVibeEventCallback === 'function') {
+        onVibeEventCallback({ type: 'speech-status', message: 'Hosted words paused; check the Whisper service connection.' });
+      }
+    } finally {
+      cloudRequestBusy = false;
+      if (cloudPendingBlob) {
+        var nextBlob = cloudPendingBlob;
+        cloudPendingBlob = null;
+        transcribeHostedChunk(nextBlob);
+      }
+    }
+  }
+
+  function startHostedRecognition() {
+    stopSpeechRecognition();
+    if (!hostedAsrEndpoint || !micStream || !micStream.active || !global.MediaRecorder) return false;
+    cloudCaptureActive = true;
+    try {
+      var options = {};
+      ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].some(function (type) {
+        if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(type)) {
+          options.mimeType = type;
+          return true;
+        }
+        return false;
+      });
+      function capturePhrase() {
+        if (!cloudCaptureActive) return;
+        try {
+          cloudRecorder = new MediaRecorder(micStream, options);
+          var phraseBlob = null;
+          cloudRecorder.ondataavailable = function (event) {
+            if (event.data && event.data.size) phraseBlob = event.data;
+          };
+          cloudRecorder.onstop = function () {
+            if (phraseBlob && cloudCaptureActive) transcribeHostedChunk(phraseBlob);
+            cloudRecorder = null;
+            if (cloudCaptureActive) cloudCaptureTimer = setTimeout(capturePhrase, 120);
+          };
+          cloudRecorder.start();
+          cloudCaptureTimer = setTimeout(function () {
+            if (cloudRecorder && cloudRecorder.state === 'recording') cloudRecorder.stop();
+          }, 4500);
+        } catch (e) {
+          cloudCaptureActive = false;
+          if (typeof onVibeEventCallback === 'function') {
+            onVibeEventCallback({ type: 'speech-status', message: 'This browser could not start hosted audio recording.' });
+          }
+        }
+      }
+      capturePhrase();
+      return true;
+    } catch (e) {
+      stopHostedRecognition();
+      return false;
+    }
+  }
+
+  function setSpeechMode(mode) {
+    if (mode !== 'browser' && mode !== 'cloud') return false;
+    if (mode === 'cloud' && !hostedAsrEndpoint) return false;
+    speechMode = mode;
+    if (mode === 'cloud') {
+      stopSpeechRecognition();
+      if (micActive && !startHostedRecognition()) return false;
+    } else {
+      stopHostedRecognition();
+      if (micActive) startSpeechRecognition();
+    }
+    return true;
+  }
+
   async function startMic() {
     try {
       initAudio();
@@ -1218,7 +1331,8 @@
       micActive = true;
       earState.on = true;
       speechPermissionDenied = false;
-      startSpeechRecognition();
+      if (speechMode === 'cloud') startHostedRecognition();
+      else startSpeechRecognition();
       return true;
     } catch (e) {
       micActive = false;
@@ -1237,6 +1351,7 @@
     earState.tonality = 0;
     earState.pitchSlope = 0;
     stopSpeechRecognition();
+    stopHostedRecognition();
     if (micStream) {
       micStream.getAudioTracks().forEach(function (t) { t.enabled = false; });
     }
@@ -1483,6 +1598,9 @@
     playTrapChime: playTrapChime,
     startMic: startMic,
     stopMic: stopMic,
+    speechMode: function () { return speechMode; },
+    hostedSpeechAvailable: function () { return !!hostedAsrEndpoint && !!global.MediaRecorder; },
+    setSpeechMode: setSpeechMode,
     updateMic: updateMic,
     checkLMStudio: checkLMStudio,
     triggerSubconsciousDream: triggerSubconsciousDream,
@@ -1491,3 +1609,4 @@
     getHumFrames: function () { return humFrames; }
   };
 })(window);
+

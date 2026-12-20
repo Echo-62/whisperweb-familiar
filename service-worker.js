@@ -1,6 +1,6 @@
-const CACHE = 'whisperweb-v10-shell-2';
+const CACHE = 'whisperweb-v10-shell-3';
 const FILES = [
-  './', './index.html', './memory.js', './voice.js', './portal.js', './swarm.js',
+  './', './index.html', './memory.js', './asr-config.js', './voice.js', './portal.js', './swarm.js',
   './manifest.webmanifest', './icon.svg'
 ];
 

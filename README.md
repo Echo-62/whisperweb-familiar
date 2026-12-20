@@ -22,6 +22,14 @@ This repository includes a GitHub Pages workflow and a separate scheduled heartb
 
 GitHub Pages is another free static option when the source repository is public. Do not include the desktop ghost scripts, installers, or `.crdownload` files in the hosted site; they are not required by the web app.
 
+## Voice recognition choices
+
+The **Words: Browser** option uses the speech recognition built into a visitor's browser. It needs no model download, though support and whether audio is processed on-device or by the browser vendor depend on that browser.
+
+The optional **Words: Cloud** path sends independent 4.5-second microphone clips to a Cloudflare Worker running Cloudflare-hosted Whisper. Visitors do not install or download a speech model. Audio is sent to Cloudflare while the mic is live; Cloudflare currently marks its Whisper model as zero data retention. The Worker accepts only the GitHub Pages origin and audio clips up to 2 MiB. Cloudflare Workers AI's free allowance is shared with other models and requests stop when the free daily allowance is exhausted.
+
+To activate hosted recognition, deploy the worker in `cloudflare-worker/` with a Cloudflare account (`npx wrangler login`, then `npx wrangler deploy --config cloudflare-worker/wrangler.toml`). Set `window.FEY_ASR_ENDPOINT` in `asr-config.js` to the resulting `https://<worker>.<account>.workers.dev` URL and publish that change to GitHub Pages. Until then the browser mode remains available and Cloud mode stays disabled. Do not put an API token in the app: the worker uses its Cloudflare AI binding.
+
 ## Next persistence step
 
 For a richer shared ecosystem, Antigravity can evolve the cloud motes and interaction rules while keeping the Pages site as the observer. Google Drive can archive exported snapshots and experiment notes; it is not needed to keep the heartbeat alive.

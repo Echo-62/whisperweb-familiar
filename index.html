@@ -128,6 +128,7 @@
   <button id="startBtn" class="primary">Summon</button>
   <button id="stopBtn" class="danger" disabled>Dismiss</button>
   <button id="micBtn">Mic: Off</button>
+  <button id="wordsBtn" title="Choose where spoken words are recognized">Words: Browser</button>
   <button id="tabBtn" title="Send the familiar climbing into your browser tab icon above the glass">Tab</button>
   <button id="portalBtn" title="Open an autonomous floating Scout Portal outside Chrome (or release to Windows Desktop Ghost)">Portal</button>
   <input id="whisperInput" class="whisper-input" type="text" placeholder="Whisper or ask anything..." autocomplete="off" />
@@ -136,6 +137,7 @@
 <div class="hint" id="hint">Swipe fast to strum the air.</div>
 
 <script src="memory.js"></script>
+<script src="asr-config.js"></script>
 <script src="voice.js"></script>
 <script src="portal.js"></script>
 <script src="swarm.js"></script>
@@ -265,6 +267,7 @@
   const startBtn=document.getElementById("startBtn");
   const stopBtn=document.getElementById("stopBtn");
   const micBtn=document.getElementById("micBtn");
+  const wordsBtn=document.getElementById("wordsBtn");
   const tabBtn=document.getElementById("tabBtn");
   const portalBtn=document.getElementById("portalBtn");
   const controlsBar=document.getElementById("controlsBar");
@@ -308,6 +311,10 @@
 
   // Connect Spoken / LM Studio Vibe & Autonomous Subconscious Dream Events from voice.js
   FeyVoice.onVibeEvent((evt) => {
+    if (evt.type === "speech-status") {
+      showHint(evt.message || "Speech recognition status changed.");
+      return;
+    }
     if (evt.type === "pondering") {
       FeySwarm.triggerVibeAction("pondering", W, H, dpr, signals);
       showVibeEcho(`⏳ [SIMMERING] "${evt.transcript}"...`, 2500);
@@ -507,6 +514,27 @@
     } else {
       FeyVoice.stopMic();
       micBtn.textContent="Mic: Off";
+    }
+  });
+
+  wordsBtn.addEventListener("click", () => {
+    if (FeyVoice.speechMode() === "browser") {
+      if (!FeyVoice.hostedSpeechAvailable()) {
+        showHint("Hosted Whisper is ready to connect once its free cloud worker is deployed. Browser recognition stays available here.", 5000);
+        return;
+      }
+      if (!FeyVoice.setSpeechMode("cloud")) {
+        showHint("Could not start hosted Whisper. Check microphone and browser recording support.");
+        return;
+      }
+      wordsBtn.textContent = "Words: Cloud";
+      wordsBtn.title = "Speech audio is sent to the configured Cloudflare Whisper worker for transcription";
+      showHint("Cloud Whisper selected. Short audio clips go to the hosted service while the mic is live.", 4800);
+    } else {
+      FeyVoice.setSpeechMode("browser");
+      wordsBtn.textContent = "Words: Browser";
+      wordsBtn.title = "Speech recognition uses the browser's speech service";
+      showHint("Browser speech recognition selected.");
     }
   });
 
