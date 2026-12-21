@@ -238,6 +238,8 @@
       return;
     }
 
+    FeySwarm.noteActivity(signals.touch.x, signals.touch.y, 0.45, W, H);
+
     // Check if tapping inside an active Gossamer Lasso bursts the ring into sparkles!
     if (typeof FeySwarm.tryBreakGossamerTrap === "function") {
       FeySwarm.tryBreakGossamerTrap(signals.touch.x, signals.touch.y, dpr);
@@ -266,6 +268,7 @@
     signals.touch.x = nx; signals.touch.y = ny;
 
     FeySwarm.addThread(nx, ny, Math.min(1, 0.35 + signals.touch.speed*0.04), prevX, prevY);
+    FeySwarm.noteActivity(nx, ny, Math.min(1, 0.35 + signals.touch.speed*0.04), W, H);
   }, {passive:true});
 
   addEventListener("pointerup", ()=>{ signals.touch.down=false; });

@@ -8,6 +8,12 @@
   var solitons = [];
   var seaSnow = []; // Entry 071-C: Bioluminescent Wake Decay (Phosphor Settling)
   var scentTrail = []; // Entry 072-C: Luminescent Scent Trail (Chemotaxis foraging memory)
+  var presenceField = {
+    hotspots: [],
+    edgeInterest: { left: 0, right: 0, top: 0, bottom: 0 },
+    lastActivitySample: 0,
+    lastEdgeDecay: 0
+  };
 
   // Entry 070-C: The "Thermal Hearth" (Residual Touch Ghosting)
   var hearthGhost = {
@@ -80,6 +86,8 @@
     targetFormStrength: 0,
     formTimer: 0,
     autonomousMotifTimer: 24000,
+    edgeRoamUntil: 0,
+    edgeRoamSide: '',
     activeThought: null, // { thought, hueShift, primaryNote, timer } (lasts 720 frames = 12s)
     solitonPhase: 0,
     solitonAmp: 0,
@@ -103,6 +111,100 @@
 
   function harmonicForce(dist, time, fear) {
     return Math.sin(dist * 0.035 - time * 0.005) * (1.0 - fear * 0.5);
+  }
+
+  function noteActivity(x, y, intensity, W, H) {
+    if (!(W > 0 && H > 0)) return;
+    var now = performance.now();
+    if (now - presenceField.lastActivitySample < 90) return;
+    presenceField.lastActivitySample = now;
+    var nx = clamp01(x / W), ny = clamp01(y / H);
+    var strength = Math.max(0.2, Math.min(1, intensity || 0.35));
+    var nearest = null, nearestDist = 1;
+    for (var i = 0; i < presenceField.hotspots.length; i++) {
+      var h = presenceField.hotspots[i];
+      var d = Math.hypot((h.x - nx) * W, (h.y - ny) * H) / Math.min(W, H);
+      if (d < nearestDist) { nearestDist = d; nearest = h; }
+    }
+    if (nearest && nearestDist < 0.13) {
+      nearest.x = nearest.x * 0.72 + nx * 0.28;
+      nearest.y = nearest.y * 0.72 + ny * 0.28;
+      nearest.charge = Math.min(1, nearest.charge + 0.11 * strength);
+      nearest.lastAt = now;
+    } else {
+      presenceField.hotspots.push({ x: nx, y: ny, charge: 0.22 + strength * 0.10, lastAt: now });
+    }
+    if (presenceField.hotspots.length > 8) {
+      presenceField.hotspots.sort(function (a, b) { return b.charge - a.charge; });
+      presenceField.hotspots.length = 8;
+    }
+
+    var edge = 0.11;
+    if (nx < edge) presenceField.edgeInterest.left = Math.min(1, presenceField.edgeInterest.left * 0.92 + strength * 0.12);
+    if (nx > 1 - edge) presenceField.edgeInterest.right = Math.min(1, presenceField.edgeInterest.right * 0.92 + strength * 0.12);
+    if (ny < edge) presenceField.edgeInterest.top = Math.min(1, presenceField.edgeInterest.top * 0.92 + strength * 0.12);
+    if (ny > 1 - edge) presenceField.edgeInterest.bottom = Math.min(1, presenceField.edgeInterest.bottom * 0.92 + strength * 0.12);
+  }
+
+  function activityPresence(x, y, W, H, now) {
+    var radius = Math.min(W, H) * 0.24;
+    var value = 0;
+    for (var i = presenceField.hotspots.length - 1; i >= 0; i--) {
+      var h = presenceField.hotspots[i];
+      var age = now - h.lastAt;
+      var fade = Math.exp(-age / 180000);
+      if (fade < 0.035) { presenceField.hotspots.splice(i, 1); continue; }
+      var dx = (x / W - h.x) * W, dy = (y / H - h.y) * H;
+      value += h.charge * fade * Math.exp(-(dx * dx + dy * dy) / (radius * radius));
+    }
+    return Math.min(0.65, value);
+  }
+
+  function choosePresenceWaypoint(W, H, now, socialHunger) {
+    var edgeFade = presenceField.lastEdgeDecay ? Math.exp(-(now - presenceField.lastEdgeDecay) / 90000) : 1;
+    var sides = ['left', 'right', 'top', 'bottom'];
+    for (var decayIndex = 0; decayIndex < sides.length; decayIndex++) {
+      presenceField.edgeInterest[sides[decayIndex]] *= edgeFade;
+    }
+    presenceField.lastEdgeDecay = now;
+    var hb = (global.FeyMemory && global.FeyMemory.shard.imprint.homeBase) || { x: 0.5, y: 0.5 };
+    var candidates = [];
+    function add(x, y, weight, side) {
+      candidates.push({ x: x, y: y, weight: Math.max(0.015, weight), side: side || '' });
+    }
+    var centerX = W * hb.x, centerY = H * hb.y;
+    add(centerX + (Math.random() - 0.5) * W * 0.10, centerY + (Math.random() - 0.5) * H * 0.10, 0.46 + (socialHunger || 0) * 0.25);
+
+    for (var r = 0; r < 5; r++) {
+      var rx = W * (0.10 + Math.random() * 0.80), ry = H * (0.10 + Math.random() * 0.80);
+      var centerDist = Math.hypot((rx - centerX) / W, (ry - centerY) / H);
+      var centerPresence = Math.exp(-centerDist * centerDist / 0.085) * 0.22;
+      var edgeDistance = Math.min(rx / W, 1 - rx / W, ry / H, 1 - ry / H);
+      var edgeEase = Math.min(1, edgeDistance / 0.12);
+      add(rx, ry, 0.20 + centerPresence + activityPresence(rx, ry, W, H, now) + edgeEase * 0.08, '');
+    }
+
+    for (var s = 0; s < sides.length; s++) {
+      var side = sides[s];
+      var along = 0.18 + Math.random() * 0.64;
+      var ex = side === 'left' ? W * 0.075 : side === 'right' ? W * 0.925 : W * along;
+      var ey = side === 'top' ? H * 0.075 : side === 'bottom' ? H * 0.925 : H * along;
+      add(ex, ey, 0.055 + presenceField.edgeInterest[side] * 0.30 + activityPresence(ex, ey, W, H, now) * 0.20, side);
+    }
+
+    var total = 0;
+    for (var c = 0; c < candidates.length; c++) total += candidates[c].weight;
+    var pick = Math.random() * total;
+    var selected = candidates[candidates.length - 1];
+    for (var j = 0; j < candidates.length; j++) {
+      pick -= candidates[j].weight;
+      if (pick <= 0) { selected = candidates[j]; break; }
+    }
+    den.waypointX = selected.x;
+    den.waypointY = selected.y;
+    den.edgeRoamSide = selected.side;
+    den.edgeRoamUntil = selected.side ? now + 2600 + Math.random() * 2200 : 0;
+    den.waypointTimer = selected.side ? 115 + Math.floor(Math.random() * 90) : 220 + Math.floor(Math.random() * 200);
   }
 
   function lerpHue(h1, h2, t) {
@@ -351,43 +453,20 @@
     }
 
     var selfModel = global.FeyMemory && global.FeyMemory.selfModel;
-    if (selfModel && selfModel.socialHunger > 0.65) {
-      // Lonely / curious creature comes to center stage (or homeBase) to peer at you
-      var hb = (global.FeyMemory && global.FeyMemory.shard.imprint.homeBase) || { x: 0.5, y: 0.5 };
-      den.waypointX = W * (hb.x + (Math.random() - 0.5) * 0.14);
-      den.waypointY = H * (hb.y + (Math.random() - 0.5) * 0.14);
-      den.waypointTimer = 190 + Math.floor(Math.random() * 120);
-      return;
-    }
-    if (threads.length > 4 && Math.random() < 0.45) {
+    var hunger = selfModel ? selfModel.socialHunger : 0;
+    // A fresh trace can be interesting, but it only gets one of several weighted choices.
+    if (threads.length > 4 && Math.random() < 0.18) {
       var t = threads[Math.floor(Math.random() * threads.length)];
       den.waypointX = Math.max(padX, Math.min(W - padX, t.x));
       den.waypointY = Math.max(padY, Math.min(H - padY, t.y));
+      den.edgeRoamSide = '';
+      den.edgeRoamUntil = 0;
+      den.waypointTimer = 150 + Math.floor(Math.random() * 120);
     } else {
-      // 2. Entry 072-C: Chemotaxis Foraging — sample 4 candidate points and pick the one furthest from recent cold scent trail!
-      var bestX = padX + Math.random() * (W - padX * 2);
-      var bestY = padY + Math.random() * (H - padY * 2);
-      var bestScore = -1;
-      for (var c = 0; c < 4; c++) {
-        var candX = padX + Math.random() * (W - padX * 2);
-        var candY = padY + Math.random() * (H - padY * 2);
-        var minDist = 99999;
-        for (var s = 0; s < scentTrail.length; s++) {
-          var d = Math.hypot(candX - scentTrail[s].x, candY - scentTrail[s].y);
-          if (d < minDist) minDist = d;
-        }
-        if (minDist > bestScore) {
-          bestScore = minDist;
-          bestX = candX;
-          bestY = candY;
-        }
-      }
-      den.waypointX = bestX;
-      den.waypointY = bestY;
-      scentTrail.push({ x: bestX, y: bestY });
-      if (scentTrail.length > 6) scentTrail.shift();
+      choosePresenceWaypoint(W, H, performance.now(), hunger);
     }
-    den.waypointTimer = 220 + Math.floor(Math.random() * 200);
+    scentTrail.push({ x: den.waypointX, y: den.waypointY });
+    if (scentTrail.length > 6) scentTrail.shift();
   }
 
   /* ---------------- 3. The "Thought Mote" (Persistent Cognitive Echoes) ---------------- */
@@ -1055,8 +1134,8 @@
       var strikeAccel = touch.speed - lastTouchSpeed;
       lastTouchSpeed = touch.speed;
 
-      var tdx = touch.x - den.x;
-      var tdy = touch.y - den.y;
+      var tdx = torusDelta(touch.x, den.x, W);
+      var tdy = torusDelta(touch.y, den.y, H);
       var tdist = Math.hypot(tdx, tdy) || 1;
 
       // Entry 071-A: Direct-Hit Non-Newtonian Shear (sudden fast strike right through the core!)
@@ -1242,8 +1321,8 @@
           den.waypointY = hearthGhost.y;
         }
 
-        var wdx = den.waypointX - den.x;
-        var wdy = den.waypointY - den.y;
+        var wdx = torusDelta(den.waypointX, den.x, W);
+        var wdy = torusDelta(den.waypointY, den.y, H);
         var wdist = Math.hypot(wdx, wdy);
         var isLonely = selfModel && selfModel.socialHunger > 0.65;
         var nearHearth = hearthGhost.active && Math.hypot(hearthGhost.x - den.x, hearthGhost.y - den.y) < 55 * dpr;
@@ -1293,7 +1372,9 @@
             den.vx += (wdx / wdist) * glidePull;
             den.vy += (wdy / wdist) * glidePull;
           }
-          den.stateLabel = hearthGhost.active ? 'Seeking Hearth 🧡' : (isLonely ? 'Approaching You' : 'Exploring');
+          den.stateLabel = den.edgeRoamUntil > now
+            ? ('Peeking along ' + den.edgeRoamSide + ' edge')
+            : (hearthGhost.active ? 'Seeking Hearth 🧡' : (isLonely ? 'Approaching You' : 'Exploring'));
 
           if (wdist < 42 * dpr || den.waypointTimer <= 0) {
             den.pauseTimer = 110 + Math.floor(Math.random() * 140);
@@ -1327,11 +1408,13 @@
     }
 
     var isKnockingOrEscaped = global.FeyPortal && (global.FeyPortal.state.mode === 'knocking' || global.FeyPortal.state.mode === 'tab-escape');
-    var margin = isKnockingOrEscaped ? (16 * dpr) : (Math.min(W, H) * 0.14);
-    if (den.x < margin) den.vx += (margin - den.x) * 0.0035;
-    if (den.x > W - margin) den.vx -= (den.x - (W - margin)) * 0.0035;
-    if (den.y < margin) den.vy += (margin - den.y) * 0.0035;
-    if (den.y > H - margin) den.vy -= (den.y - (H - margin)) * 0.0035;
+    if (isKnockingOrEscaped) {
+      var portalMargin = 16 * dpr;
+      if (den.x < portalMargin) den.vx += (portalMargin - den.x) * 0.0035;
+      if (den.x > W - portalMargin) den.vx -= (den.x - (W - portalMargin)) * 0.0035;
+      if (den.y < portalMargin) den.vy += (portalMargin - den.y) * 0.0035;
+      if (den.y > H - portalMargin) den.vy -= (den.y - (H - portalMargin)) * 0.0035;
+    }
 
     if (global.FeyVoice) {
       var effectiveWarmth = Math.max(mood.thermalWarmth || 0, (hearthGhost.active && Math.hypot(hearthGhost.x - den.x, hearthGhost.y - den.y) < 55 * dpr) ? hearthGhost.warmth * 0.75 : 0);
@@ -1340,6 +1423,9 @@
 
     den.x += den.vx;
     den.y += den.vy;
+    // The ordinary canvas is a continuous wraparound space: leaving one side re-enters opposite.
+    den.x = (den.x % W + W) % W;
+    den.y = (den.y % H + H) % H;
     den.vx *= 0.94;
     den.vy *= 0.94;
 
@@ -2176,6 +2262,7 @@
     solitons: solitons,
     den: den,
     addThread: addThread,
+    noteActivity: noteActivity,
     emitSoliton: emitSoliton,
     spawnThoughtMotes: spawnThoughtMotes,
     tryRecallThought: tryRecallThought,
